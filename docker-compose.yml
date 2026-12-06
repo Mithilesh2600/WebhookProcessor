@@ -1,0 +1,103 @@
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-webhooks}
+      POSTGRES_USER: ${POSTGRES_USER:-webhooks}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-webhooks-local}
+    ports:
+      - "5432:5432"
+    volumes:
+      # PostgreSQL 18 stores its cluster under /var/lib/postgresql/<major>/docker.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  migrate:
+    image: reliable-webhook-backend:local
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["npm", "run", "migrate", "--workspace", "@surpluss/api"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-webhooks}:${POSTGRES_PASSWORD:-webhooks-local}@db:5432/${POSTGRES_DB:-webhooks}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-5}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: reliable-webhook-backend:local
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["npm", "run", "start:api", "--workspace", "@surpluss/api"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-webhooks}:${POSTGRES_PASSWORD:-webhooks-local}@db:5432/${POSTGRES_DB:-webhooks}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-5}
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  worker-1:
+    image: reliable-webhook-backend:local
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["npm", "run", "start:worker", "--workspace", "@surpluss/api"]
+    environment: &worker-environment
+      DATABASE_URL: postgres://${POSTGRES_USER:-webhooks}:${POSTGRES_PASSWORD:-webhooks-local}@db:5432/${POSTGRES_DB:-webhooks}
+      WORKER_ID: worker-1
+      LEASE_DURATION_MS: ${LEASE_DURATION_MS:-15000}
+      POLL_INTERVAL_MS: ${POLL_INTERVAL_MS:-500}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker-2:
+    image: reliable-webhook-backend:local
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["npm", "run", "start:worker", "--workspace", "@surpluss/api"]
+    environment:
+      <<: *worker-environment
+      WORKER_ID: worker-2
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    environment:
+      API_ORIGIN: http://api:3000
+      PORT: 3000
+    ports:
+      - "3001:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

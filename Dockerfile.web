@@ -1,0 +1,16 @@
+FROM node:26-alpine
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY tsconfig.base.json ./
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/web/package.json ./apps/web/package.json
+RUN npm ci
+
+COPY apps/web ./apps/web
+ENV API_ORIGIN=http://api:3000
+RUN npm run build --workspace @surpluss/web
+
+EXPOSE 3000
+CMD ["npm", "run", "start", "--workspace", "@surpluss/web"]

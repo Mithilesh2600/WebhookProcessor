@@ -1,0 +1,20 @@
+{
+  "name": "reliable-webhook-processor",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "npm run build --workspace @surpluss/api && npm run build --workspace @surpluss/web",
+    "typecheck": "npm run typecheck --workspace @surpluss/api && npm run typecheck --workspace @surpluss/web",
+    "dev:api": "npm run start:dev --workspace @surpluss/api",
+    "dev:web": "npm run dev --workspace @surpluss/web"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
